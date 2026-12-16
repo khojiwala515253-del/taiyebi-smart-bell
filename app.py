@@ -36,26 +36,56 @@ HEADERS = {
 class CloudDBError(Exception):
     pass
 
+
 def supabase(table, method="GET", params=None, payload=None, prefer=None):
     headers = dict(HEADERS)
+
     if prefer:
         headers["Prefer"] = prefer
+
     url = f"{SUPABASE_URL}/rest/v1/{table}"
+
     try:
         response = requests.request(
-            method, url, headers=headers, params=params, json=payload, timeout=20
+            method,
+            url,
+            headers=headers,
+            params=params,
+            json=payload,
+            timeout=20
         )
-    except requests.RequestException as exc:
-        raise CloudDBError("Could not connect to the online database.") from exc
+
+    except requests.RequestException:
+        app.logger.exception("Could not connect to Supabase")
+        raise CloudDBError(
+            "Could not connect to the online database."
+        )
+
     if not response.ok:
-        # Avoid returning database internals or secret values to visitors.
-        raise CloudDBError(f"Online database request failed ({response.status_code}). Check the Supabase tables and server key.")
+        # Log the actual Supabase error for debugging.
+        # Never log API keys or authorization headers.
+        app.logger.error(
+            "SUPABASE ERROR | Table: %s | Method: %s | Status: %s | Details: %s",
+            table,
+            method,
+            response.status_code,
+            response.text[:1500]
+        )
+
+        raise CloudDBError(
+            f"Online database request failed ({response.status_code}). "
+            "Check Render logs."
+        )
+
     if not response.content:
         return []
+
     try:
         return response.json()
+
     except ValueError:
         return []
+
 
 def ensure_admin():
     rows = supabase(
